@@ -71,6 +71,7 @@ node{
    stage('SCM Checkout'){
      git 'https://github.com/damodaranj/my-app.git'
    }
+}
 
 -> Build Now in Jenkins
 
@@ -86,7 +87,7 @@ o/p:
 Dashboard -> manage jenkins -> manage plugins -> available - search : maven -> Maven Integration : Install without restart
 
 manage jenkins -> global tool configuration -> search for maven : Maven installations - Add Maven 
-Name : maven3 
+Name : maven3                  -- < alias name >
 uncheck install automatically
 MAVEN_HOME : /opt/apache-maven-3.8.5 -> save
 
@@ -102,14 +103,85 @@ node{
       sh "${mvnHome}/bin/mvn clean package"
 	  sh 'mv target/myweb*.war target/newapp.war'
    }
-
+}
 
 -> Build Now in Jenkins
 
 o/p:
-> cd /var/lib/jenkins/workspace/myproject/target/
+> cd /var/lib/jenkins/workspace/myproject/target/      < target dir is created via groovy script and we not manually created on aws linux server >
 > ls -lartha
 > newapp.war file will be avail now on maven
+
+
+
+5.1 Docker image build ; push img to our docker hub ; now using the img from docker hub launching an container + doing port forwarding mechanism :
+
+go to myproject -> scripted pipeline
+
+node{
+   stage('SCM Checkout'){
+     git 'https://github.com/damodaranj/my-app.git'
+   }
+   stage('maven-buildstage'){
+
+      def mvnHome =  tool name: 'maven3', type: 'maven'   
+      sh "${mvnHome}/bin/mvn clean package"
+      sh 'mv target/myweb*.war target/newapp.war'
+   }
+   stage('Build Docker Image'){
+   sh 'docker build -t saidamo/myweb:0.0.2 .'
+   }
+   stage('Docker Image Push'){
+   withCredentials([string(credentialsId: 'dockerPass', variable: 'dockerPassword')]) {
+   sh "docker login -u saidamo -p ${dockerPassword}"
+    }
+   sh 'docker push saidamo/myweb:0.0.2'
+   }
+   stage('Docker deployment'){
+   sh 'docker run -d -p 8090:8080 --name tomcattest saidamo/myweb:0.0.2' 
+   }
+}
+
+5.1.1 As dockerPassword is environmental variable name - passing the docker password in jenkins tool:
+
+Dashboard -> manage jenkins -> manage credentials -> jenkins -> global credentials (unrestricted) -> add credentials 
+
+Kind : secret text
+Secret : < give our docker hub's password >
+ID : dockerPass           -- < alias name >
+ok
+
+-> save
+
+-> Build Now in Jenkins
+
+o/p:
+error occurrence -> go to console output
+*permission denied error -/var/run/docker.sock (path purpose : to access docker - there is no permission for jenkins)*
+
+goto aws ec2 linux machine:
+> sudo su -
+root > chmod 777 /var/run/docker.sock      -- < all access given to this directory read 4 / write 2 / exec 1 >
+
+Jenkins admin console:
+-> Again Build Now in Jenkins
+
+o/p:
+check : 
+goto docker hub console -> repositories -> saidemo/myweb   -- < img name created in docker hub >
+goto aws ec2 linux machine: 
+root > docker images
+REPOSITORY       TAG    IMG ID    CREATED     SIZE
+saidamo/myweb   0.0.2
+
+root > docker ps
+CONT ID     IMAGE               CMD   CREATED   STATUS       PORTS                  NAMES 
+          saidamo/myweb:0.0.2                            0.0.0.0:8090->8080/tcp    tomcattest
+
+chrome browser check:
+<jenkins server pub ip>:8090/newapp
+
+Hi this is my first project work      -- < Web page display msg >
 
 
 
